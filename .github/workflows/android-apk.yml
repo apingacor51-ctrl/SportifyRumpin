@@ -1,0 +1,76 @@
+name: AUTO BUILD SPORTIFY RUMPIN APK
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Source
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Detect Project
+        id: project
+        run: |
+          FILE=$(find . -name settings.gradle.kts \
+            -not -path './.git/*' | head -n 1)
+
+          if [ -z "$FILE" ]; then
+            echo "Gradle project tidak ditemukan!"
+            exit 1
+          fi
+
+          DIR=$(dirname "$FILE")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare Firebase
+        working-directory: ${{ steps.project.outputs.dir }}
+        env:
+          FIREBASE_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          JAMENDO_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+          WEB_ID: ${{ secrets.WEB_CLIENT_ID }}
+        run: |
+          if [ -z "$FIREBASE_JSON" ]; then
+            echo "GOOGLE_SERVICES_JSON belum diatur!"
+            exit 1
+          fi
+
+          mkdir -p app
+          echo "$FIREBASE_JSON" | base64 -d > app/google-services.json
+
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          echo "JAMENDO_CLIENT_ID=$JAMENDO_ID" >> local.properties
+          echo "WEB_CLIENT_ID=$WEB_ID" >> local.properties
+
+      - name: Build APK
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SPORTIFY-RUMPIN-APK
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
